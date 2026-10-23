@@ -1,0 +1,11 @@
+{
+  "version": "0.1.0",
+  "published_at": "2026-10-23",
+  "changes": {
+    "Première version (0.1.0)": [
+      "Le code de l'orchestrateur propre à la console audio quitte le cœur (app/) pour ce service, sans changement de comportement : mêmes adresses HTTP, mêmes réglages, mêmes tables, mêmes actions de macro (afv.*).",
+      "Le cœur tourne sans ce service : chaque appel du cœur vers lui est facultatif (aucune fonction console, listes vides).",
+      "L'onglet Réglages → Signal → Plugins audio reste à sa place ; son gabarit vit dans le service."
+    ]
+  }
+}

@@ -1,0 +1,256 @@
+{# SPDX-License-Identifier: GPL-3.0-or-later
+   Réglages → Signal → Plugins audio : bibliothèque des plugins LV2 tiers distribués par l'orchestrateur
+   (services/audio/lv2_plugins.py, routes services/audio/api/lv2_api.py). Droit dédié `audio_plugins.manage` : installer un
+   plugin, c'est faire tourner du code tiers sur les nœuds (en bac à sable, mais c'est une décision).
+   Libellés : L(clé, repli) — le repli s'affiche tant que la clé manque au catalogue. #}
+{% macro L(k, d) %}{% set v = _(k) %}{{ d if v == k else v }}{% endmacro %}
+<div id="set-tab-lv2" class="set-tab-content" style="display:none">
+  <h2>{{ L('settings.lv2.title', 'Plugins audio') }}</h2>
+  <p class="meta lv2-lead">{{ L('settings.lv2.lead', "Plugins tiers (LV2, CLAP, VST3) insérables dans la console audio. Ils sont copiés sur chaque nœud, puis montés en lecture seule dans les conteneurs qui les utilisent. Leur code s'exécute dans un bac à sable : ni réseau, ni écriture disque, ni lancement de programme.") }}</p>
+
+  <section class="lv2-block">
+    <div class="lv2-head">
+      <h3>{{ L('settings.lv2.add', 'Ajouter') }}</h3>
+    </div>
+    <p class="meta">{{ L('settings.lv2.add_lead', "Une archive .zip, .tar.gz ou .tar contenant des dossiers « *.lv2 » ou « *.vst3 » et des fichiers « *.clap », ou un fichier .clap seul. Un plugin déjà présent est remplacé. Liens, chemins absolus et fichiers cachés sont refusés.") }}</p>
+    <form class="lv2-row" id="lv2-up-form">
+      <input type="file" id="lv2-file" accept=".zip,.tar,.tgz,.tar.gz,.clap,application/zip,application/gzip,application/x-tar" required>
+      <button type="submit" class="btn btn-blue" id="lv2-up-btn">{{ L('settings.lv2.upload', 'Installer') }}</button>
+      <span class="meta" id="lv2-up-result"></span>
+    </form>
+  </section>
+
+  <section class="lv2-block">
+    <div class="lv2-head">
+      <h3>{{ L('settings.lv2.installed', 'Installés') }}</h3>
+      <span class="meta" id="lv2-count"></span>
+    </div>
+    {# Familles (2026-10-17) : même table que la console (manifeste audio_console : lv2_categories), lue par
+       /api/lv2/families ; un filtre, la dernière famille choisie retenue par navigateur. #}
+    <div class="lv2-cats" id="lv2-cats" role="tablist" aria-label="{{ L('settings.lv2.families', 'Familles') }}" hidden></div>
+    {# Formats (2026-10-18, « dans la liste, on peut distinguer qui est en quoi ? ») : un badge par ligne et ce filtre,
+       affiché dès que la bibliothèque tient plus d'un format ; le dernier choix retenu par navigateur. #}
+    <div class="lv2-cats lv2-fmts" id="lv2-fmts" role="tablist" aria-label="{{ L('settings.lv2.formats', 'Formats') }}" hidden></div>
+    <div class="lv2-scroll">
+      <table class="lv2-table" id="lv2-table"><thead><tr>
+        <th>{{ L('settings.lv2.c_name', 'Dossier') }}</th><th>{{ L('settings.lv2.c_size', 'Taille') }}</th>
+        <th>{{ L('settings.lv2.c_files', 'Fichiers') }}</th><th>{{ L('settings.lv2.c_imported', 'Installé') }}</th>
+        <th></th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section class="lv2-block">
+    <div class="lv2-head">
+      <h3>{{ L('settings.lv2.nodes', 'Nœuds') }}</h3>
+      <span class="meta" id="lv2-sync-state"></span>
+      <button type="button" class="btn" id="lv2-sync">{{ L('settings.lv2.sync', 'Synchroniser') }}</button>
+    </div>
+    <p class="meta">{{ L('settings.lv2.nodes_lead', "La copie vers les nœuds part d'elle-même après chaque ajout ou retrait. Un conteneur déjà lancé voit les nouveaux plugins au prochain rafraîchissement de son catalogue (5 minutes au plus) ; un plugin retiré reste chargé tant que la console l'utilise.") }}</p>
+    <div id="lv2-sync-report"></div>
+  </section>
+</div>
+<style>
+.lv2-block { border:1px solid var(--border-soft); border-radius:8px; padding:14px 16px; margin:14px 0; background:var(--bg-elev); }
+.lv2-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.lv2-head h3 { margin:0; flex:1 1 auto; }
+.lv2-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.lv2-row input[type=file] { min-height:44px; max-width:100%; }
+.lv2-row .btn, .lv2-head .btn, .lv2-table .btn { min-height:44px; }
+.lv2-scroll { overflow-x:auto; }
+.lv2-table { width:100%; border-collapse:collapse; margin-top:8px; }
+.lv2-table th, .lv2-table td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border-soft); white-space:nowrap; }
+.lv2-table td:first-child { font-family:var(--font-mono, monospace); }
+.lv2-confirm { display:inline-flex; gap:6px; align-items:center; }
+.lv2-node { display:flex; gap:10px; align-items:baseline; padding:4px 0; flex-wrap:wrap; }
+.lv2-node b { min-width:8em; }
+.lv2-cats { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.lv2-cat { display:inline-flex; align-items:center; gap:6px; min-height:44px; padding:0 12px; cursor:pointer; font:inherit;
+  border-radius:var(--radius-small, 6px); color:var(--text); background:transparent; border:1px solid var(--border-soft); }
+.lv2-cat:hover { border-color:var(--accent); }
+.lv2-cat.on { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); font-weight:600; }
+.lv2-cat-n { font-family:var(--font-mono, monospace); font-size:.8em; color:var(--text-muted); }
+.lv2-cat.on .lv2-cat-n { color:inherit; }
+.lv2-plugs { white-space:normal; font-family:inherit; margin-top:2px; }
+/* FORMAT : badge lisible, un ton sobre par format (couleurs d'identité de base.css, tons moyens) sur la bordure et en
+   teinte légère, le texte dans la couleur forte du thème : lisible en clair comme en sombre. */
+.lv2-fmt { --fmt:var(--text-muted); display:inline-block; min-width:3.4em; text-align:center; box-sizing:border-box;
+  font-family:var(--font-mono, monospace); font-size:.75em; font-weight:600; line-height:1.6; letter-spacing:.04em;
+  color:var(--text-strong, var(--text)); padding:0 6px; border:1px solid var(--fmt); border-radius:var(--radius-small, 4px);
+  background:color-mix(in srgb, var(--fmt) 16%, transparent); vertical-align:middle; }
+.lv2-fmt--lv2 { --fmt:var(--ident-green); }
+.lv2-fmt--vst3 { --fmt:var(--ident-blue); }
+.lv2-fmt--clap { --fmt:var(--ident-orange); }
+.lv2-fmts { margin-top:6px; }
+.lv2-ok { color:var(--green, #3fb950); }
+.lv2-err { color:var(--red, #e5605a); }
+</style>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  if (!$('lv2-up-form')) return;
+  // window.t rend la CLÉ quand elle manque au catalogue : le repli doit alors gagner.
+  const T = (k, d) => { const v = window.t ? window.t(k) : ''; return v && v !== k ? v : d; };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const fmtSize = b => !b ? '0' : b >= 1e9 ? (b/1e9).toFixed(1)+' Go' : b >= 1e6 ? (b/1e6).toFixed(1)+' Mo' : Math.max(1, Math.round(b/1e3))+' Ko';
+  const toast = (m, k) => (window.mxlToast ? window.mxlToast(m, k) : console.log(m));
+  const CAN = {{ 'true' if has_perm('audio_plugins.manage') else 'false' }};
+  // Codes renvoyés par services/audio/lv2_plugins.py (Lv2Error) et lv2_api.py.
+  const MSG = {
+    'lv2.bad_archive': "Archive illisible.",
+    'lv2.bad_archive_type': "Type de fichier non pris en charge (.zip, .tar.gz, .tgz, .tar ou .clap).",
+    'lv2.bad_member': "Entrée refusée : {path} (lien, chemin absolu, « .. » ou fichier caché).",
+    'lv2.bad_bundle_name': "Nom de dossier refusé : {name}.",
+    'lv2.outside_bundle': "Fichier hors d'un plugin (« *.lv2 », « *.vst3 », « *.clap ») : {path}.",
+    'lv2.no_bundle': "Aucun plugin (« *.lv2 », « *.vst3 », « *.clap ») dans l'archive.",
+    'lv2.clap_not_elf': "{name} n'est pas un plugin CLAP pour Linux (un seul fichier, bibliothèque partagée).",
+    'lv2.vst3_no_linux_binary': "{name} n'a pas de binaire Linux (Contents/x86_64-linux/*.so).",
+    'lv2.no_manifest': "{name} n'a pas de manifest.ttl.",
+    'lv2.too_big': "Archive trop grosse (au plus {max_mb} Mo).",
+    'lv2.too_many_files': "Trop de fichiers (au plus {max}).",
+    'lv2.no_file': "Aucun fichier choisi.",
+    'lv2.unknown_bundle': "Ce plugin n'est plus installé.",
+    'lv2.ha_mismatch': "Copie du contrôleur de secours incohérente : {name}.",
+  };
+  const msg = (code, params) => {
+    let s = T('settings.' + code, MSG[code] || code);   // catalogue JS : préfixe settings.
+    Object.entries(params || {}).forEach(([k, v]) => { s = s.split('{' + k + '}').join(v); });
+    return s;
+  };
+  async function j(url, opts){
+    const r = await fetch(url, opts);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok === false) throw new Error(d.code ? msg(d.code, d.params) : (d.error || ('HTTP ' + r.status)));
+    return d;
+  }
+  if (!CAN) { $('lv2-up-form').hidden = true; $('lv2-sync').hidden = true; }
+
+  let _poll = null, _confirm = null, _list = [], _fam = null, _famLoading = false;
+  // Familles : codes de services/audio/lv2_plugins.py:families (table du manifeste audio_console).
+  const CAT_FB = { all: "Toutes", dynamics: "Dynamique", eq: "EQ et filtres", reverb: "Réverbe", delay: "Délai", modulation: "Modulation",
+    saturation: "Saturation", spatial: "Spatial", channel_strip: "Channel strip", meter: "Mesure", utility: "Utilitaires", generator: "Générateurs" };
+  const catLabel = c => T('settings.lv2.cat.' + c, CAT_FB[c] || c);
+  const CAT_KEY = 'lv2.cat';
+  let _cat = (() => { try { return localStorage.getItem(CAT_KEY) || 'all'; } catch (e) { return 'all'; } })();
+  // FORMATS : codes de services/audio/lv2_plugins.py (FORMATS) ; un format inconnu reste lisible (son nom en capitales).
+  const FMT_ORDER = ['lv2', 'vst3', 'clap'];
+  const FMT_KEY = 'lv2.fmt';
+  const fmtOf = b => String(b.format || 'lv2').toLowerCase();
+  const fmtBadge = f => `<span class="lv2-fmt${FMT_ORDER.includes(f) ? ' lv2-fmt--' + f : ''}">${esc(f.toUpperCase())}</span>`;
+  let _fmt = (() => { try { return localStorage.getItem(FMT_KEY) || 'all'; } catch (e) { return 'all'; } })();
+  function renderFmts(all){
+    const box = $('lv2-fmts');
+    const counts = { all: all.length };
+    all.forEach(b => { const f = fmtOf(b); counts[f] = (counts[f] || 0) + 1; });
+    const present = FMT_ORDER.filter(f => counts[f]).concat(Object.keys(counts).filter(f => f !== 'all' && !FMT_ORDER.includes(f)).sort());
+    if (_fmt !== 'all' && !counts[_fmt]) _fmt = 'all';
+    box.hidden = present.length < 2;
+    if (box.hidden) { box.innerHTML = ''; return; }
+    box.innerHTML = ['all'].concat(present).map(f =>
+      `<button type="button" class="lv2-cat${f === _fmt ? ' on' : ''}" role="tab" aria-selected="${f === _fmt}" data-fmt="${esc(f)}"><span>${f === 'all' ? esc(T('settings.lv2.fmt_all', 'Tous formats')) : fmtBadge(f)}</span><span class="lv2-cat-n">${counts[f] || 0}</span></button>`).join('');
+    box.querySelectorAll('[data-fmt]').forEach(b => b.onclick = () => {
+      _fmt = b.dataset.fmt; try { localStorage.setItem(FMT_KEY, _fmt); } catch (e) { /* fenêtre privée */ }
+      renderBundles(_list);
+    });
+  }
+  function renderCats(){
+    const box = $('lv2-cats');
+    if (!_fam || !_fam.categories) { box.hidden = true; return; }
+    const counts = { all: 0 };
+    Object.values(_fam.bundles || {}).forEach(ps => ps.forEach(p => { counts.all++; counts[p.category] = (counts[p.category] || 0) + 1; }));
+    if (_cat !== 'all' && !counts[_cat]) _cat = 'all';
+    box.hidden = !counts.all;
+    box.innerHTML = ['all'].concat(_fam.categories).filter(c => c === 'all' || counts[c]).map(c =>
+      `<button type="button" class="lv2-cat${c === _cat ? ' on' : ''}" role="tab" aria-selected="${c === _cat}" data-cat="${esc(c)}"><span>${esc(catLabel(c))}</span><span class="lv2-cat-n">${counts[c] || 0}</span></button>`).join('');
+    box.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => {
+      _cat = b.dataset.cat; try { localStorage.setItem(CAT_KEY, _cat); } catch (e) { /* fenêtre privée */ }
+      renderCats(); renderBundles(_list);
+    });
+  }
+  async function loadFamilies(){
+    if (_famLoading) return;
+    _famLoading = true;
+    try { _fam = await j('/api/lv2/families'); } catch (e) { _fam = null; }
+    _famLoading = false;
+    renderCats(); renderBundles(_list);
+  }
+  function renderSync(s){
+    const st = $('lv2-sync-state'), rep = $('lv2-sync-report');
+    st.textContent = s.running ? T('settings.lv2.syncing', 'Copie en cours…') : '';
+    const res = s.result;
+    if (!res) { rep.innerHTML = s.running ? '' : `<p class="meta">${esc(T('settings.lv2.never_synced', 'Pas encore de copie depuis le démarrage de l\'orchestrateur.'))}</p>`; return; }
+    const names = Object.keys(res).sort();
+    rep.innerHTML = names.length ? names.map(n => {
+      const r = res[n];
+      const detail = r.ok
+        ? [r.added && r.added.length ? T('settings.lv2.added', 'copiés : {l}').replace('{l}', r.added.join(', ')) : '',
+           r.removed && r.removed.length ? T('settings.lv2.removed', 'retirés : {l}').replace('{l}', r.removed.join(', ')) : '']
+            .filter(Boolean).join(' · ') || T('settings.lv2.up_to_date', 'à jour')
+        : (r.error || '');
+      return `<div class="lv2-node"><b>${esc(n)}</b><span class="${r.ok ? 'lv2-ok' : 'lv2-err'}">${esc(r.ok ? '✓' : '✕')}</span><span class="meta">${esc(detail)}</span></div>`;
+    }).join('') : `<p class="meta">${esc(T('settings.lv2.no_node', 'Aucun nœud enrôlé.'))}</p>`;
+  }
+  function renderBundles(all){
+    _list = all;
+    const tb = $('lv2-table').querySelector('tbody');
+    $('lv2-count').textContent = all.length ? String(all.length) : '';
+    if (!all.length) { tb.innerHTML = `<tr><td colspan="5" class="meta">${esc(T('settings.lv2.none', 'Aucun plugin installé.'))}</td></tr>`; return; }
+    renderFmts(all);
+    const fam = _fam && _fam.categories ? (_fam.bundles || {}) : null;
+    const inCat = b => (fam && fam[b.name] || []).filter(p => _cat === 'all' || p.category === _cat);
+    const byFmt = _fmt === 'all' ? all : all.filter(b => fmtOf(b) === _fmt);
+    const list = fam && _cat !== 'all' ? byFmt.filter(b => inCat(b).length) : byFmt;
+    if (!list.length) { tb.innerHTML = `<tr><td colspan="5" class="meta">${esc(T('settings.lv2.none_filtered', 'Aucun plugin dans ce filtre.'))}</td></tr>`; return; }
+    tb.innerHTML = list.map(b => {
+      const ps = fam ? inCat(b) : [];
+      const plugs = !fam ? '' : _cat === 'all'
+        ? `<div class="meta lv2-plugs">${esc(T('settings.lv2.n_plugins', '{n} plugin(s)').replace('{n}', ps.length))}</div>`
+        : `<div class="meta lv2-plugs">${esc(ps.slice(0, 12).map(p => p.name).join(' · ') + (ps.length > 12 ? ' · …' : ''))}</div>`;
+      const when = b.imported_at ? new Date(b.imported_at * 1000).toLocaleString() : '';
+      const who = b.imported_by ? ' · ' + b.imported_by : '';
+      let act = '';
+      if (CAN) act = _confirm === b.name
+        ? `<span class="lv2-confirm"><button type="button" class="btn btn-red" data-del="${esc(b.name)}">${esc(T('settings.lv2.confirm_remove', 'Confirmer le retrait'))}</button><button type="button" class="btn" data-cancel="1">${esc(T('cancel', 'Annuler'))}</button></span>`
+        : `<button type="button" class="btn" data-ask="${esc(b.name)}">${esc(T('settings.lv2.remove', 'Retirer'))}</button>`;
+      // the FORMAT, a readable badge in front of the name (LV2 / VST3 / CLAP, one tone each)
+      const fmtTag = fmtBadge(fmtOf(b));
+      return `<tr><td>${fmtTag} ${esc(b.name)}${plugs}</td><td>${esc(fmtSize(b.bytes))}</td><td>${esc(b.files)}</td><td>${esc(when + who)}</td><td>${act}</td></tr>`;
+    }).join('');
+    tb.querySelectorAll('[data-ask]').forEach(x => x.onclick = () => { _confirm = x.dataset.ask; renderBundles(all); });
+    tb.querySelectorAll('[data-cancel]').forEach(x => x.onclick = () => { _confirm = null; renderBundles(all); });
+    tb.querySelectorAll('[data-del]').forEach(x => x.onclick = async () => {
+      x.disabled = true;
+      try { await j('/api/lv2/bundles/' + encodeURIComponent(x.dataset.del), {method: 'DELETE'}); toast(T('settings.lv2.removed_one', 'Plugin retiré'), 'info'); }
+      catch (e) { toast(e.message, 'error'); }
+      _confirm = null; _fam = null; load();
+    });
+  }
+  async function load(){
+    clearTimeout(_poll);
+    let d; try { d = await j('/api/lv2/bundles'); } catch (e) { toast(e.message, 'error'); return; }
+    renderBundles(d.bundles || []);
+    renderSync(d.sync || {});
+    if (!_fam) loadFamilies();
+    if (d.sync && d.sync.running && $('set-tab-lv2').offsetParent) _poll = setTimeout(load, 1500);
+  }
+  window.lv2Load = load;
+
+  $('lv2-up-form').onsubmit = async e => {
+    e.preventDefault();
+    const f = $('lv2-file').files[0];
+    if (!f) return;
+    const btn = $('lv2-up-btn'), out = $('lv2-up-result');
+    btn.disabled = true; out.textContent = T('settings.lv2.uploading', 'Envoi…');
+    const fd = new FormData(); fd.append('file', f, f.name);
+    try {
+      const d = await j('/api/lv2/upload', {method: 'POST', body: fd});
+      out.textContent = T('settings.lv2.installed_ok', 'Installé : {l}').replace('{l}', (d.installed || []).join(', '));
+      $('lv2-file').value = '';
+    } catch (err) { out.textContent = ''; toast(err.message, 'error'); }
+    btn.disabled = false; _fam = null; load();
+  };
+  $('lv2-sync').onclick = async () => {
+    try { await j('/api/lv2/sync', {method: 'POST'}); } catch (e) { toast(e.message, 'error'); }
+    load();
+  };
+})();
+</script>

@@ -1,0 +1,13 @@
+{
+  "id": "audio",
+  "label": "Console audio",
+  "nav_tab": "lv2",
+  "tab_template": "",
+  "settings_keys": {},
+  "version": "0.1.0",
+  "order": 9,
+  "description": "Côté orchestrateur de la console audio : audio suit la vidéo, mémoires d'outils et presse-papier, vues d'opérateur (monitoring, répartitions, sélection), dispositions et synoptique, bibliothèques, fader start, interfaces natives des plugins et bibliothèque de plugins LV2 / CLAP / VST3. Sans ce service, l'orchestrateur tourne sans aucune de ces fonctions.",
+  "requires": {
+    "core_min": "0.9.8"
+  }
+}
