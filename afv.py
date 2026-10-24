@@ -700,8 +700,8 @@ def mixers():
             lab = ""
             if shm:
                 try:
-                    from app.tally import libelle_de
-                    lab = libelle_de(shm, 2) or ""
+                    from app.tally import libelle_de, _label_ref_for
+                    lab = libelle_de(_label_ref_for(c, shm), 2) or ""   # port du projet du mélangeur
                 except Exception:
                     lab = ""
             labels.append({"n": i + 1, "label": lab or shm})
