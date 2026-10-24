@@ -698,12 +698,12 @@ def mixers():
         for i in range(n):
             shm = str(params.get(cle_input(i)) or "")
             lab = ""
-            if shm:
-                try:
-                    from app.tally import libelle_de, _label_ref_for
-                    lab = libelle_de(_label_ref_for(c, shm), 2) or ""   # port du projet du mélangeur
-                except Exception:
-                    lab = ""
+            try:                                       # port du projet du mélangeur, même entrée vide
+                from app.tally import libelle_de, _label_ref_for
+                ref = _label_ref_for(c, shm, slot=i)
+                lab = (libelle_de(ref, 2) or "") if ref else ""
+            except Exception:
+                lab = ""
             labels.append({"n": i + 1, "label": lab or shm})
         out.append({"ref": ref, "label": (role or {}).get("label") or c.get("hostname") or str(c["vmid"]),
                     "vmid": c["vmid"], "role": (role or {}).get("key"), "n_inputs": n, "inputs": labels})
