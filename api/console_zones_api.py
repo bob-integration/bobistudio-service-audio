@@ -138,10 +138,10 @@ def console_zones_me(vmid):
 
 
 def _surfaces_on(vmid, uid):
-    """Control surfaces driving this console, and whose selection each follows (services/control_surface;
+    """Control surfaces driving this console, and whose selection each follows (services/panel_audio;
     the service is optional: absent or failing = no surface shown, never a failed /me)."""
     try:
-        from services import control_surface
+        from services import panel_audio as control_surface
         rows = control_surface.surfaces_on_console(vmid)
     except Exception as e:
         log.debug("console %s: control surfaces unreadable: %s", vmid, e)
