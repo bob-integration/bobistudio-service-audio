@@ -1,6 +1,7 @@
 {
   "id": "audio",
   "label": "Console audio",
+  "help": {"category": "audio"},
   "nav_tab": "lv2",
   "tab_template": "",
   "settings_keys": {},
