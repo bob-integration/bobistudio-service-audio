@@ -1,7 +1,10 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "published_at": "2026-10-23",
   "changes": {
+    "Version minimale du cœur déclarée (0.1.1)": [
+      "Version minimale du cœur relevée de 0.9.8 à 0.9.9 (`requires.core_min`) : le cœur avec lequel le code actuel a été fait. Le service tourne DANS l'orchestrateur et importe `app.*`."
+    ],
     "Première version (0.1.0)": [
       "Le code de l'orchestrateur propre à la console audio quitte le cœur (app/) pour ce service, sans changement de comportement : mêmes adresses HTTP, mêmes réglages, mêmes tables, mêmes actions de macro (afv.*).",
       "Le cœur tourne sans ce service : chaque appel du cœur vers lui est facultatif (aucune fonction console, listes vides).",
