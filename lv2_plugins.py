@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import tarfile
 import threading
@@ -242,7 +243,7 @@ def _node_state(node):
     from app import node_driver
     root = node_root(node)
     for rel in (NODE_STATE_REL, OLD_STATE_REL):          # the old place only until the next sync has run
-        rc, out, _ = node_driver.host_exec(node, "cat '%s/%s' 2>/dev/null" % (root, rel), timeout=20)
+        rc, out, _ = node_driver.host_exec(node, "cat %s 2>/dev/null" % shlex.quote("%s/%s" % (root, rel)), timeout=20)
         try:
             st = json.loads(out) if rc == 0 and out.strip() else None
         except ValueError:
@@ -264,13 +265,16 @@ def sync_node(node):
     for b in stale:
         if not _BUNDLE_RE.match(b):                      # never rm something we did not name ourselves
             continue
-        rc, _, err = node_driver.host_exec(node, "rm -r -- '%s/%s'" % (host_dir(node, format_of(b)), b), timeout=60)
+        rc, _, err = node_driver.host_exec(
+            node, "rm -r -- %s" % shlex.quote("%s/%s" % (host_dir(node, format_of(b)), b)), timeout=60)
         if rc not in (0, 1):
             return {"ok": False, "added": added, "removed": removed, "error": "rm %s: %s" % (b, err[:200])}
         removed.append(b)
     root = node_root(node)
-    node_driver.host_exec(node, "mkdir -p %s && rm -f '%s/%s' '%s/%s'" % (
-        " ".join("'%s'" % host_dir(node, f) for f in FORMATS), root, NODE_STATE_REL, root, OLD_STATE_REL), timeout=20)
+    # The media mount is a value typed by an administrator: every path is one quoted word.
+    node_driver.host_exec(node, "mkdir -p %s && rm -f %s %s" % (
+        " ".join(shlex.quote(host_dir(node, f)) for f in FORMATS),
+        shlex.quote("%s/%s" % (root, NODE_STATE_REL)), shlex.quote("%s/%s" % (root, OLD_STATE_REL))), timeout=20)
     for b, sha in want.items():
         if have.get(b) == sha:
             continue
